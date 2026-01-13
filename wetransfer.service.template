@@ -1,0 +1,28 @@
+[Unit]
+Description=WeTransfer Clone File Sharing Service
+After=network.target tailscaled.service
+Wants=tailscaled.service
+
+[Service]
+Type=simple
+User={{USER}}
+Group={{USER}}
+WorkingDirectory={{PROJECT_DIR}}
+Environment="PATH={{HOME}}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="HOME={{HOME}}"
+ExecStart={{HOME}}/.local/bin/uv run wetransfer-service
+Restart=always
+RestartSec=10
+StandardOutput=append:{{HOME}}/.wetransfer-clone/service.log
+StandardError=append:{{HOME}}/.wetransfer-clone/service.log
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths={{HOME}}/.wetransfer-clone
+ReadWritePaths={{HOME}}/.cache/uv
+
+[Install]
+WantedBy=multi-user.target
