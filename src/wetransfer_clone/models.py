@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, Field
 import secrets
 
@@ -19,10 +19,12 @@ class Share(BaseModel):
     
     id: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
     created: datetime = Field(default_factory=datetime.utcnow)
+    mode: Literal["snapshot", "reference"] = "snapshot"
     expires: Optional[datetime] = None
     max_downloads: Optional[int] = None
     current_downloads: int = 0
-    files: list[str] = []
+    files: list[str] = Field(default_factory=list)
+    source_paths: list[str] = Field(default_factory=list)
     password_hash: Optional[str] = None
     metadata: ShareMetadata
     
@@ -43,12 +45,15 @@ class Share(BaseModel):
         files: list[Path],
         days: Optional[int] = None,
         max_downloads: Optional[int] = None,
-        password: Optional[str] = None
+        password: Optional[str] = None,
+        mode: Literal["snapshot", "reference"] = "reference",
     ) -> "Share":
         """Create a new share from files."""
         import hashlib
+
+        resolved_files = [path.resolve() for path in files]
         
-        total_size = sum(f.stat().st_size for f in files if f.is_file())
+        total_size = sum(path.stat().st_size for path in resolved_files if path.is_file())
         
         expires = None
         if days:
@@ -59,12 +64,14 @@ class Share(BaseModel):
             password_hash = hashlib.sha256(password.encode()).hexdigest()
         
         return Share(
+            mode=mode,
             expires=expires,
             max_downloads=max_downloads,
-            files=[f.name for f in files],
+            files=[path.name for path in resolved_files],
+            source_paths=[str(path) for path in resolved_files],
             password_hash=password_hash,
             metadata=ShareMetadata(
-                original_path=str(files[0].parent if files else ""),
+                original_path=str(resolved_files[0].parent if resolved_files else ""),
                 size_bytes=total_size
             )
         )
@@ -73,7 +80,7 @@ class Share(BaseModel):
 class SharesDatabase(BaseModel):
     """Database model containing all shares."""
     
-    shares: dict[str, Share] = {}
+    shares: dict[str, Share] = Field(default_factory=dict)
     
     def add_share(self, share: Share) -> None:
         """Add a share to the database."""

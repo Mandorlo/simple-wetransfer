@@ -1,0 +1,3 @@
+- Le déploiement vers le Raspberry Pi passe par l'extension VS Code SFTP via .vscode/sftp.json.
+- uploadOnSave=true: les fichiers modifiés sont poussés automatiquement au remotePath /home/carlo/projects/wetransfer-clone au save.
+- Ne pas faire de scp manuel sauf demande explicite de l'utilisateur.

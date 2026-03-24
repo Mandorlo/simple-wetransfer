@@ -2,8 +2,9 @@
 
 import logging
 from contextlib import asynccontextmanager
-from pathlib import Path
+from html import escape
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
@@ -95,9 +96,15 @@ async def get_share_index(share_id: str):
     
     # Generate simple HTML file listing
     file_list = "\n".join([
-        f'<li><a href="/s/{share_id}/{f.name}">{f.name}</a> ({f.stat().st_size} bytes)</li>'
-        for f in files
+        (
+            f'<li><a href="/s/{share_id}/{quote(relative_path, safe="/")}">{escape(relative_path)}</a> '
+            f'({file_path.stat().st_size} bytes)</li>'
+        )
+        for relative_path, file_path in files
     ])
+
+    if not file_list:
+        file_list = "<li>No files are currently available for this share.</li>"
     
     downloads_info = ""
     if share.max_downloads:
@@ -124,6 +131,7 @@ async def get_share_index(share_id: str):
     </head>
     <body>
         <h1>Shared Files</h1>
+        <p>Mode: {escape(share.mode)}</p>
         {downloads_info}
         {expires_info}
         <ul>
@@ -159,17 +167,17 @@ async def download_file(share_id: str, filename: str):
     if not file_path or not file_path.exists():
         raise HTTPException(status_code=404, detail="File not found")
     
-    # Increment download counter
-    share.increment_downloads()
-    storage.save_database(db)
-    
-    logger.info(f"File downloaded: {share_id}/{filename} (download #{share.current_downloads})")
-    
-    return FileResponse(
+    response = FileResponse(
         path=file_path,
         filename=file_path.name,
         media_type="application/octet-stream"
     )
+
+    share.increment_downloads()
+    storage.save_database(db)
+    logger.info(f"File downloaded: {share_id}/{filename} (download #{share.current_downloads})")
+
+    return response
 
 
 @app.get("/api/shares")
@@ -180,6 +188,7 @@ async def list_shares():
         "shares": [
             {
                 "id": share.id,
+                "mode": share.mode,
                 "created": share.created,
                 "expires": share.expires,
                 "files": share.files,

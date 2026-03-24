@@ -67,6 +67,7 @@ def create(
     days: Optional[int] = typer.Option(None, "-d", "--days", help="Expire after N days"),
     downloads: Optional[int] = typer.Option(None, "-n", "--downloads", help="Max number of downloads"),
     password: Optional[str] = typer.Option(None, "-p", "--password", help="Password protect the share"),
+    snapshot: bool = typer.Option(False, "--snapshot", help="Copy files into managed storage instead of using live references"),
 ):
     """Create a new file share."""
     if not ensure_prerequisites():
@@ -80,9 +81,11 @@ def create(
     if not file_paths:
         console.print("[red]Error:[/red] No files specified")
         raise typer.Exit(1)
+
+    mode = "snapshot" if snapshot else "reference"
     
     # Create share
-    share = Share.create(file_paths, days=days, max_downloads=downloads, password=password)
+    share = Share.create(file_paths, days=days, max_downloads=downloads, password=password, mode=mode)
     
     # Store files
     try:
@@ -105,6 +108,7 @@ def create(
     console.print("\n[green]✓[/green] Share created successfully!")
     console.print(f"\n[bold]Share URL:[/bold] {url}")
     console.print(f"[bold]Share ID:[/bold] {share.id}")
+    console.print(f"[bold]Mode:[/bold] {share.mode}")
     
     if share.expires:
         console.print(f"[bold]Expires:[/bold] {share.expires.strftime('%Y-%m-%d %H:%M:%S UTC')}")
@@ -131,6 +135,7 @@ def list():
     table = Table(title="Active Shares")
     table.add_column("ID", style="cyan")
     table.add_column("Files", style="white")
+    table.add_column("Mode", style="magenta")
     table.add_column("Downloads", justify="right")
     table.add_column("Created", style="dim")
     table.add_column("Expires", style="yellow")
@@ -156,6 +161,7 @@ def list():
         table.add_row(
             share_id[:12] + "...",
             files_str,
+            share.mode,
             downloads_str,
             created_str,
             expires_str,
@@ -211,6 +217,7 @@ def remove(
     console.print(f"\n[bold]Share to remove:[/bold]")
     console.print(f"  [bold]ID:[/bold] {share_id}")
     console.print(f"  [bold]Files:[/bold] {', '.join(share.files)}")
+    console.print(f"  [bold]Mode:[/bold] {share.mode}")
     console.print(f"  [bold]Created:[/bold] {share.created.strftime('%Y-%m-%d %H:%M:%S UTC')}")
     if share.expires:
         console.print(f"  [bold]Expires:[/bold] {share.expires.strftime('%Y-%m-%d %H:%M:%S UTC')}")
@@ -248,6 +255,7 @@ def info(
     
     console.print(f"\n[bold]Share ID:[/bold] {share.id}")
     console.print(f"[bold]URL:[/bold] {url}")
+    console.print(f"[bold]Mode:[/bold] {share.mode}")
     console.print(f"[bold]Created:[/bold] {share.created.strftime('%Y-%m-%d %H:%M:%S UTC')}")
     
     if share.expires:
@@ -268,12 +276,9 @@ def info(
     
     console.print(f"\n[bold]Files:[/bold]")
     files = storage.list_share_files(share.id)
-    for f in files:
-        if f.is_file():
-            size = format_file_size(f.stat().st_size)
-            console.print(f"  • {f.name} ({size})")
-        else:
-            console.print(f"  • {f.name}/ (directory)")
+    for relative_path, file_path in files:
+        size = format_file_size(file_path.stat().st_size)
+        console.print(f"  • {relative_path} ({size})")
 
 
 @app.command()

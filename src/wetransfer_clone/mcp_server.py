@@ -69,6 +69,7 @@ class ShareInfo(BaseModel):
     """Information about a single share."""
     id: str
     url: str
+    mode: str
     files: list[str]
     created: str
     expires: Optional[str] = None
@@ -93,6 +94,7 @@ class CreateShareResult(BaseModel):
     success: bool
     share_id: Optional[str] = None
     url: Optional[str] = None
+    mode: Optional[str] = None
     files: list[str] = []
     expires: Optional[str] = None
     max_downloads: Optional[int] = None
@@ -124,6 +126,7 @@ def _share_to_info(share: Share) -> ShareInfo:
     return ShareInfo(
         id=share.id,
         url=f"{base_url}/s/{share.id}",
+        mode=share.mode,
         files=share.files,
         created=share.created.isoformat(),
         expires=share.expires.isoformat() if share.expires else None,
@@ -185,7 +188,8 @@ def create_share(
     file_paths: list[str] = Field(description="List of file or directory paths to share"),
     days: Optional[int] = Field(default=None, description="Number of days until the share expires"),
     max_downloads: Optional[int] = Field(default=None, description="Maximum number of downloads allowed"),
-    password: Optional[str] = Field(default=None, description="Optional password to protect the share")
+    password: Optional[str] = Field(default=None, description="Optional password to protect the share"),
+    snapshot: bool = Field(default=False, description="Copy files into managed storage instead of using live references")
 ) -> CreateShareResult:
     """Create a new file share.
     
@@ -225,7 +229,8 @@ def create_share(
             resolved_paths,
             days=days,
             max_downloads=max_downloads,
-            password=password
+            password=password,
+            mode="snapshot" if snapshot else "reference",
         )
         
         # Copy files to share storage
@@ -244,6 +249,7 @@ def create_share(
             success=True,
             share_id=share.id,
             url=share_url,
+            mode=share.mode,
             files=share.files,
             expires=share.expires.isoformat() if share.expires else None,
             max_downloads=share.max_downloads
@@ -262,7 +268,7 @@ def remove_share(
 ) -> RemoveShareResult:
     """Remove an existing file share.
     
-    Deletes the share and all associated files from storage.
+    Deletes the share metadata and any managed snapshot copy.
     This action cannot be undone.
     
     Args:
@@ -352,6 +358,7 @@ def get_shares_resource() -> str:
             
             lines.append(f"### {share.id} {status} {protected}")
             lines.append(f"- URL: {base_url}/s/{share.id}")
+            lines.append(f"- Mode: {share.mode}")
             lines.append(f"- Files: {', '.join(share.files)}")
             lines.append(f"- Size: {_format_size(share.metadata.size_bytes)}")
             lines.append(f"- Created: {share.created.strftime('%Y-%m-%d %H:%M')}")
@@ -388,19 +395,15 @@ def get_share_resource(share_id: str) -> str:
         "",
         f"**Status:** {status}",
         f"**URL:** {base_url}/s/{share.id}",
+        f"**Mode:** {share.mode}",
         "",
         "## Files",
     ]
     
     # List files with sizes
-    share_dir = storage.get_share_dir(share.id)
-    for filename in share.files:
-        file_path = share_dir / filename
-        if file_path.exists():
-            size = _format_size(file_path.stat().st_size)
-            lines.append(f"- {filename} ({size})")
-        else:
-            lines.append(f"- {filename} (file missing)")
+    for relative_path, file_path in storage.list_share_files(share.id):
+        size = _format_size(file_path.stat().st_size)
+        lines.append(f"- {relative_path} ({size})")
     
     lines.extend([
         "",

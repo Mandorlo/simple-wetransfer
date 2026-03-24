@@ -2,7 +2,7 @@
 
 import json
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Optional
 from .models import SharesDatabase, Share
 
@@ -45,9 +45,17 @@ class Storage:
     def get_share_dir(self, share_id: str) -> Path:
         """Get the directory path for a share."""
         return self.shares_dir / share_id
+
+    def get_share(self, share_id: str) -> Optional[Share]:
+        """Load a share from persistent storage."""
+        db = self.load_database()
+        return db.get_share(share_id)
     
     def create_share_storage(self, share: Share, source_files: list[Path]) -> None:
         """Copy files to share storage directory."""
+        if share.mode != "snapshot":
+            return
+
         share_dir = self.get_share_dir(share.id)
         share_dir.mkdir(exist_ok=True)
         
@@ -59,24 +67,80 @@ class Storage:
                 shutil.copy2(source, dest)
     
     def remove_share_storage(self, share_id: str) -> None:
-        """Remove all files for a share."""
+        """Remove managed snapshot files for a share."""
         share_dir = self.get_share_dir(share_id)
         if share_dir.exists():
             shutil.rmtree(share_dir)
+
+    def _get_share_roots(self, share: Share) -> list[tuple[str, Path]]:
+        """Resolve the top-level roots for a share."""
+        if share.mode == "snapshot":
+            share_dir = self.get_share_dir(share.id)
+            return [(name, share_dir / name) for name in share.files]
+
+        if len(share.files) == len(share.source_paths):
+            return list(zip(share.files, [Path(source_path) for source_path in share.source_paths]))
+
+        return [(Path(source_path).name, Path(source_path)) for source_path in share.source_paths]
+
+    def _normalize_share_path(self, filename: str) -> Optional[PurePosixPath]:
+        """Normalize a share-relative path and reject traversal attempts."""
+        normalized = PurePosixPath(filename)
+        if not normalized.parts or normalized.is_absolute() or ".." in normalized.parts:
+            return None
+        return normalized
     
     def get_share_file(self, share_id: str, filename: str) -> Optional[Path]:
         """Get path to a specific file in a share."""
-        file_path = self.get_share_dir(share_id) / filename
-        if file_path.exists() and file_path.is_relative_to(self.get_share_dir(share_id)):
-            return file_path
+        share = self.get_share(share_id)
+        normalized = self._normalize_share_path(filename)
+
+        if not share or normalized is None:
+            return None
+
+        normalized_parts = normalized.as_posix().split("/")
+
+        for top_level_name, root_path in self._get_share_roots(share):
+            if not root_path.exists() or normalized_parts[0] != top_level_name:
+                continue
+
+            if root_path.is_file() and len(normalized_parts) == 1:
+                return root_path
+
+            if root_path.is_dir() and len(normalized_parts) > 1:
+                try:
+                    candidate = root_path.joinpath(*normalized_parts[1:]).resolve()
+                    resolved_root = root_path.resolve()
+                except OSError:
+                    return None
+
+                if candidate.exists() and candidate.is_file() and candidate.is_relative_to(resolved_root):
+                    return candidate
+
         return None
     
-    def list_share_files(self, share_id: str) -> list[Path]:
-        """List all files in a share directory."""
-        share_dir = self.get_share_dir(share_id)
-        if not share_dir.exists():
+    def list_share_files(self, share_id: str) -> list[tuple[str, Path]]:
+        """List all downloadable files for a share as relative path -> real path pairs."""
+        share = self.get_share(share_id)
+        if not share:
             return []
-        return list(share_dir.iterdir())
+
+        share_files: list[tuple[str, Path]] = []
+
+        for top_level_name, root_path in self._get_share_roots(share):
+            if not root_path.exists():
+                continue
+
+            if root_path.is_file():
+                share_files.append((top_level_name, root_path))
+                continue
+
+            if root_path.is_dir():
+                for file_path in sorted(path for path in root_path.rglob("*") if path.is_file()):
+                    relative_path = file_path.relative_to(root_path).as_posix()
+                    share_files.append((PurePosixPath(top_level_name, relative_path).as_posix(), file_path))
+
+        return share_files
     
     def get_config(self) -> dict:
         """Load configuration from config file."""

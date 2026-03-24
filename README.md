@@ -12,7 +12,7 @@ uv sync
 chmod +x setup.sh
 ./setup.sh
 
-# 3. Share a file
+# 3. Share a file (live reference by default)
 uv run share create myfile.txt -d 7 -n 10
 
 # 4. Get your public URL
@@ -45,6 +45,7 @@ Intégrer avec Claude Desktop (ajouter dans claude_desktop_config.json)
 
 ✨ **Simple**: One command to share files  
 🔒 **Secure**: Tailscale Funnel encryption + optional passwords  
+🪶 **Space-efficient by default**: Shares point to the original files unless you opt into snapshots  
 ⏰ **Expiration**: Time-based (days) or download-based limits  
 🚀 **Lightweight**: Runs on Raspberry Pi with minimal resources  
 📊 **Tracking**: Monitor downloads and expiration status  
@@ -117,6 +118,8 @@ chmod +x uninstall.sh
 uv run share create file.txt
 ```
 
+By default, this creates a live reference to the original file or directory. Share removal only deletes the share metadata, never the original source files.
+
 **With Expiration (7 days)**
 ```bash
 uv run share create file.txt -d 7
@@ -136,6 +139,13 @@ uv run share create document.pdf image.jpg -d 3 -n 5
 ```bash
 uv run share create my-folder/ -d 7
 ```
+
+**Create a Snapshot Copy Instead**
+```bash
+uv run share create my-folder/ --snapshot
+```
+
+Use snapshot mode only when you explicitly want an isolated copy under `~/.wetransfer-clone/shares/`.
 
 ### Managing Shares
 
@@ -168,7 +178,7 @@ uv run share status
 
 | Command | Description | Options |
 |---------|-------------|---------|
-| `share create <files...>` | Create a new share | `-d, --days N` - Expire after N days<br>`-n, --downloads N` - Max downloads<br>`-p, --password PASS` - Password protect |
+| `share create <files...>` | Create a new share | `-d, --days N` - Expire after N days<br>`-n, --downloads N` - Max downloads<br>`-p, --password PASS` - Password protect<br>`--snapshot` - Copy files into managed storage |
 | `share list` | List active shares | - |
 | `share info <id>` | Show share details | - |
 | `share remove <id>` | Delete a share | - |
@@ -179,10 +189,10 @@ uv run share status
 ## How It Works
 
 1. **Service**: FastAPI HTTP server runs on `localhost:8443` (Tailscale Funnel-compatible port)
-2. **Storage**: Files copied to `~/.wetransfer-clone/shares/<share-id>/`
-3. **State**: Share metadata stored in `~/.wetransfer-clone/shares.json`
+2. **Storage**: By default, shares reference the original source paths directly; snapshot mode copies files to `~/.wetransfer-clone/shares/<share-id>/`
+3. **State**: Share metadata and source paths stored in `~/.wetransfer-clone/shares.json`
 4. **Exposure**: Tailscale Funnel creates public HTTPS URL
-5. **Access**: Anyone with URL can download (until expired)
+5. **Access**: Anyone with URL can browse the share and download individual files (until expired)
 6. **Cleanup**: Hourly background task removes expired shares
 
 ## Architecture
@@ -238,6 +248,7 @@ The service automatically loads settings from `~/.wetransfer-clone/.env` or the 
 - **Path validation**: Prevents directory traversal attacks
 - **Automatic expiration**: Shares auto-delete when expired
 - **Tailscale encryption**: End-to-end encrypted tunnel
+- **Reference mode note**: Default shares are live views of the original files, so source changes are reflected immediately
 
 ## Storage Location
 
@@ -308,6 +319,13 @@ uv run share status
 
 # Check Tailscale connection
 tailscale status
+```
+
+**Directory share returns missing files**
+```bash
+# Reference mode serves the current source files directly.
+# If the source path changed or a mounted disk is unavailable,
+# the share will show fewer files or return 404 for missing ones.
 ```
 
 ## Examples
