@@ -25,6 +25,22 @@ uv run share list
 uv run share remove abc123...
 ```
 
+### Lancer le serveur MCP (stdio)
+uv run wetransfer-mcp
+
+Intégrer avec Claude Desktop (ajouter dans claude_desktop_config.json)
+
+```json
+{
+  "mcpServers": {
+    "wetransfer-clone": {
+      "command": "uv",
+      "args": ["run", "--directory", "/chemin/vers/projet", "wetransfer-mcp"]
+    }
+  }
+}
+```
+
 ## Features
 
 ✨ **Simple**: One command to share files  
